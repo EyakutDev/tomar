@@ -33,7 +33,14 @@ Kaydedilen pasaj kimlikleri, tema ve son okunan pasaj mobilde Preferences ile ci
 
 ## Ortak hazırlık
 
-Node.js 22.12+ ve npm gerekir. Capacitor 8, mevcut Node 22 ortamıyla uyumlu olması için kullanılır. İlk kurulum:
+Node.js 22.12+ ve npm gerekir. Capacitor 8, mevcut Node 22 ortamıyla uyumlu olması için kullanılır. Arkadaşının Mac'ine veya başka bir bilgisayara ilk kez indirirken doğrudan mobil dalı al:
+
+```sh
+git clone --branch feat/mobil-uygulama --single-branch https://github.com/EyakutDev/tomar.git tomar-mobile
+cd tomar-mobile
+```
+
+Bu aşamada mobil dosyalar `main` dalında bulunmaz. Mobil dalın proje kökünde bağımlılıkları ve uygulama dosyalarını hazırla:
 
 ```sh
 npm ci
