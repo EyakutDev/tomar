@@ -1,0 +1,16 @@
+{
+  "appId": "online.ttomar.app",
+  "appName": "Tomar",
+  "webDir": "dist-mobile",
+  "backgroundColor": "#fbfaf7",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover"
+    },
+    "Keyboard": {
+      "resize": "native",
+      "resizeOnFullScreen": true
+    }
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tomar</string>
+    <string name="title_activity_main">Tomar</string>
+    <string name="package_name">online.ttomar.app</string>
+    <string name="custom_url_scheme">online.ttomar.app</string>
+</resources>

@@ -1,7 +1,17 @@
 node_modules/
 dist/
+dist-mobile/
 server-dist/
 .env
 .local/
 .env.*.local
 *.log
+android/.gradle/
+android/.idea/
+android/local.properties
+android/**/build/
+ios/App/build/
+ios/App/Pods/
+ios/**/xcuserdata/
+*.keystore
+*.jks

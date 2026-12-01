@@ -3,6 +3,8 @@ import { getPassage, getPassages, isDemo, publishPassage, reportPassage } from "
 import { createShareCard } from "./shareCard";
 import { mixPassages } from "../server/feed-order";
 import type { NewPassage, Passage, ReportReason } from "./types";
+import { App as NativeApp } from "@capacitor/app";
+import { copyText, isAndroid, isNative, publicSiteUrl, savePreference, shareNativeImage, updateSystemTheme } from "./mobile";
 
 type View = "feed" | "submit" | "saved";
 type Theme = "light" | "dark";
@@ -76,10 +78,10 @@ function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const fullscreenAvailable = document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
-  const iphoneBrowser = /iPhone|iPod/.test(navigator.userAgent)
+  const iphoneBrowser = !isNative && /iPhone|iPod/.test(navigator.userAgent)
     && !(navigator as Navigator & { standalone?: boolean }).standalone
     && !matchMedia("(display-mode: standalone)").matches;
-  const showFullscreen = fullscreenAvailable || iphoneBrowser || fullscreen;
+  const showFullscreen = !isNative && (fullscreenAvailable || iphoneBrowser || fullscreen);
   const [draft, setDraft] = useState<PassageDraft>({ text: "", bookTitle: "", author: "" });
   const [publishing, setPublishing] = useState(false);
   const [passages, setPassages] = useState<Passage[]>([]);
@@ -112,7 +114,8 @@ function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
+    savePreference(THEME_KEY, theme);
+    updateSystemTheme(theme);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#222b26" : "#fbfaf7");
   }, [theme]);
 
@@ -127,7 +130,7 @@ function App() {
     setError("");
     try {
       const page = await getPassages();
-      const linkedId = new URLSearchParams(location.search).get("p");
+      const linkedId = new URLSearchParams(location.search).get("p") ?? (isNative ? localStorage.getItem(LAST_KEY) : null);
       if (linkedId && !page.items.some(item => item.id === linkedId)) {
         const linked = await getPassage(linkedId).catch(() => null);
         if (linked) page.items.unshift(linked);
@@ -160,7 +163,7 @@ function App() {
       const id = visible?.target.getAttribute("data-passage-id");
       if (id && visible) {
         visibleCardRef.current = visible.target.id;
-        localStorage.setItem(LAST_KEY, id);
+        savePreference(LAST_KEY, id);
       }
     }, { root: feedRef.current, threshold: 0.65 });
     feedRef.current.querySelectorAll("[data-passage-id]").forEach(element => observer.observe(element));
@@ -185,6 +188,21 @@ function App() {
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
   }, [selected, shareData, shareZoomed]);
+
+  useEffect(() => {
+    if (!isNative || !isAndroid) return;
+    const listener = NativeApp.addListener("backButton", () => {
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog) { dialog.close(); return; }
+      if (shareZoomed) { setShareZoomed(false); return; }
+      if (shareData) { closeShare(); return; }
+      if (reporting) { if (!reportBusy) setReporting(false); return; }
+      if (selected) { setSelected(null); return; }
+      if (view !== "feed") { if (!publishing) returnToFeed(); return; }
+      void NativeApp.minimizeApp();
+    });
+    return () => { void listener.then(handle => handle.remove()); };
+  }, [view, shareZoomed, shareData, reporting, reportBusy, selected, publishing]);
 
   async function loadMore() {
     if (loadingMoreRef.current || loading || !passages.length) return;
@@ -222,7 +240,7 @@ function App() {
   function toggleSaved(id: string) {
     setSavedIds(current => {
       const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
-      localStorage.setItem(SAVED_KEY, JSON.stringify(next));
+      savePreference(SAVED_KEY, JSON.stringify(next));
       return next;
     });
   }
@@ -252,7 +270,7 @@ function App() {
   }
 
   function passageUrl(passage: Passage): string {
-    const url = new URL(location.href);
+    const url = new URL(isNative ? publicSiteUrl : location.href);
     url.searchParams.set("p", passage.id);
     return url.toString();
   }
@@ -279,18 +297,22 @@ function App() {
 
   async function shareImage() {
     if (!shareData) return;
-    const file = new File([shareData.blob], `tomar-pasaj-${shareData.passage.id}.png`, { type: "image/png" });
     try {
-      await navigator.share({ files: [file], title: shareData.passage.bookTitle, ...(!isDemo && { url: passageUrl(shareData.passage) }) });
+      if (isNative) {
+        await shareNativeImage(shareData.blob, shareData.passage.bookTitle, isDemo ? undefined : passageUrl(shareData.passage));
+      } else {
+        const file = new File([shareData.blob], `tomar-pasaj-${shareData.passage.id}.png`, { type: "image/png" });
+        await navigator.share({ files: [file], title: shareData.passage.bookTitle, ...(!isDemo && { url: passageUrl(shareData.passage) }) });
+      }
     } catch (cause) {
-      if (!(cause instanceof Error && cause.name === "AbortError")) setNotice("Görsel paylaşılamadı.");
+      if (!(cause instanceof Error && (cause.name === "AbortError" || /cancel/i.test(cause.message)))) setNotice("Görsel paylaşılamadı.");
     }
   }
 
   async function copyShareLink() {
     if (!shareData || isDemo) return;
     try {
-      await navigator.clipboard.writeText(passageUrl(shareData.passage));
+      await copyText(passageUrl(shareData.passage));
       setNotice("Pasaj bağlantısı kopyalandı.");
     } catch {
       setNotice("Bağlantı kopyalanamadı.");
@@ -422,8 +444,8 @@ function App() {
       {shareData.shortened && <p className="share-note">Uzun pasaj görselde kısaltıldı. Tam metin uygulamada duruyor.</p>}
       {isDemo && <p className="share-note">Önizleme bağlantısı başka cihazlarda açılmaz. Görseli indirip paylaşabilirsin.</p>}
       <div className="share-actions">
-        {typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [new File([shareData.blob], "tomar-pasaj.png", { type: "image/png" })] }) && <button className="primary-button" type="button" onClick={() => void shareImage()}>Görseli paylaş</button>}
-        <button className="secondary-button" type="button" onClick={downloadShareImage}>Görseli indir</button>
+        {(isNative || (typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [new File([shareData.blob], "tomar-pasaj.png", { type: "image/png" })] }))) && <button className="primary-button" type="button" onClick={() => void shareImage()}>Görseli paylaş</button>}
+        {!isNative && <button className="secondary-button" type="button" onClick={downloadShareImage}>Görseli indir</button>}
         {!isDemo && <button className="text-action share-link-button" type="button" onClick={() => void copyShareLink()}>Bağlantıyı kopyala</button>}
       </div>
     </section></div>}
