@@ -1,4 +1,5 @@
 :root {
+  color-scheme: only light;
   font-family: Corbel, Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: #252b27;
   background: #e4e7e1;
@@ -30,7 +31,7 @@
 }
 
 :root[data-theme="dark"] {
-  color-scheme: dark;
+  color-scheme: only dark;
   color: #f0f0e9;
   background: #131b17;
   --paper: #222b26;
