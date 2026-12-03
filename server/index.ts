@@ -29,7 +29,7 @@ app.get("/api/passages", async (request, reply) => {
   const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 30) : 20;
   let version = snapshot?.[1];
   if (!query.before) {
-    const latest = await pool.query<{ id: string }>("SELECT id::text FROM feed_versions ORDER BY id DESC LIMIT 1");
+    const latest = await pool.query<{ id: string }>("SELECT id::text FROM feed_versions ORDER BY feed_versions.id DESC LIMIT 1");
     version = latest.rows[0]?.id;
   }
   if (version) {

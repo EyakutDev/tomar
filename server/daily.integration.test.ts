@@ -45,6 +45,12 @@ test("günlük yayın eşzamanlı tekrarlarla çoğalmaz ve sayfalama sürümün
       return response.json() as Promise<any>;
     };
     const legacy = await request("/api/passages");
+    // Cross the 9 -> 10 boundary: text sorting must not select version 9.
+    await pool.query("INSERT INTO feed_versions (id) SELECT generate_series(1, 9)");
+    await pool.query("SELECT setval(pg_get_serial_sequence('feed_versions', 'id'), 9, true)");
+    await pool.query(`INSERT INTO feed_positions (version_id, passage_id, position)
+      SELECT v.id, p.id, row_number() OVER (PARTITION BY v.id ORDER BY p.id DESC)
+      FROM feed_versions v CROSS JOIN passages p`);
     const results = await Promise.all([runDaily(), runDaily()]);
     assert.deepEqual(results.map(result => result.added).sort((a, b) => a - b), [0, 10]);
     assert.deepEqual(results[0].ids, results[1].ids);
@@ -66,7 +72,7 @@ test("günlük yayın eşzamanlı tekrarlarla çoğalmaz ve sayfalama sürümün
     };
     assert.equal((await drain(legacy)).length, initial);
     const snapshot = await request("/api/passages");
-    assert.match(snapshot.nextCursor, /^v\d+:\d+$/);
+    assert.match(snapshot.nextCursor, /^v10:\d+$/, "İlk sayfa en yeni sayısal akış sürümünü kullanmalı.");
     const ordered = await drain(snapshot);
     assert.equal(ordered.length, initial + 10);
     const recent = ordered.filter(item => item.dailyBatch === day);
@@ -107,7 +113,7 @@ test("günlük yayın eşzamanlı tekrarlarla çoğalmaz ve sayfalama sürümün
     await pool.query("DELETE FROM passages WHERE daily_batch = $1::date AND text <> $2", [day, batch.at(-1)!.text]);
     await pool.query("UPDATE passages SET daily_batch = NULL WHERE daily_batch = $1::date", [day]);
     await assert.rejects(runDaily(), /Daha önce eklenmiş pasaj/);
-    assert.equal((await pool.query("SELECT count(*)::int AS count FROM passages")).rows[0].count, initial + 1);
+    assert.equal((await pool.query("SELECT count(*)::int AS count FROM passages")).rows[0].count, curated.length - batch.length + 1);
     assert.equal((await pool.query("SELECT 1 FROM daily_publications")).rows.length, 0);
     assert.equal((await pool.query("SELECT 1 FROM passages WHERE daily_batch = $1::date", [day])).rows.length, 0);
   } finally {
