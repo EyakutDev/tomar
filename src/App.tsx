@@ -192,7 +192,7 @@ function App() {
   useEffect(() => {
     if (!isNative || !isAndroid) return;
     const listener = NativeApp.addListener("backButton", () => {
-      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      const dialog = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).at(-1);
       if (dialog) { dialog.close(); return; }
       if (shareZoomed) { setShareZoomed(false); return; }
       if (shareData) { closeShare(); return; }

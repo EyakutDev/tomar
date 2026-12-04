@@ -4,7 +4,7 @@ Tomar, Türkçe ve dünya edebiyatından kitap pasajlarını keşfetmek ve payla
 
 [Canlı uygulamayı aç](https://ttomar.online/)
 
-Android ve iOS deneme sürümü Capacitor ile aynı React arayüzünü kullanır. Mobil kurulum ve cihazda test adımları için [mobil geliştirme rehberine](docs/mobile.md) bak.
+Android ve iOS deneme sürümü Capacitor ile aynı React arayüzünü kullanır. Mobil 1.1.0 sürümünde RevenueCat Test Store üzerinden aylık/yıllık satın alma, geri yükleme ve üyelik kontrolü bulunur; gerçek ödeme alınmaz. Mobil kurulum, ekran görüntüleri ve cihazda test adımları için [mobil geliştirme rehberine](docs/mobile.md) bak.
 
 ## Ekran görüntüleri
 
@@ -39,6 +39,7 @@ Android ve iOS deneme sürümü Capacitor ile aynı React arayüzünü kullanır
 | --- | --- | --- |
 | Web arayüzü | React, TypeScript, Vite, CSS, Source Serif 4 | Pasaj akışı, gönderi formu, önizleme ve temalar |
 | Mobil uygulama | Capacitor 8, Android, iOS | Ortak arayüzü telefonda çalıştırır; cihazda kalıcı kayıt, paylaşım menüsü ve Android geri tuşunu sağlar |
+| Mobil abonelik | RevenueCat, Capacitor SDK | Test satın alımlarını ve okuma erişimini yönetir; abonelik yönetimini resmi mağazaya yönlendirir |
 | API | Node.js, Fastify, `pg` | Akışı sayfalar halinde sunar, gönderileri ve bildirimleri doğrulayıp PostgreSQL'e yazar |
 | Veri | PostgreSQL ve `localStorage` | PostgreSQL ortak pasajları ve bildirimleri, tarayıcı ise kişisel okuma tercihlerini saklar |
 | Paylaşım | Canvas API | Pasajı ve kaynak bilgisini tarayıcıda PNG karta dönüştürür |

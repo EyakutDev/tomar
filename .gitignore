@@ -7,6 +7,7 @@ server-dist/
 .env.*.local
 *.log
 android/.gradle/
+android/.kotlin/
 android/.idea/
 android/local.properties
 android/**/build/
