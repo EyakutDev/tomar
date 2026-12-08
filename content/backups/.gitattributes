@@ -1,0 +1,4 @@
+# Keep snapshot bytes identical to their SHA-256 records on every platform.
+*.sql -text
+*.json -text
+SHA256SUMS text eol=lf
