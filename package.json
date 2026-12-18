@@ -15,7 +15,7 @@
     "start": "node server-dist/index.js",
     "check": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "moderate": "node server-dist/moderate.js",
-    "test": "tsx --test server/*.test.ts"
+    "test": "tsx --test server/*.test.ts tests/*.test.ts"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.2.2",

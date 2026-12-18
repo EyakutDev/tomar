@@ -1,21 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { getPassage, getPassages, isDemo, publishPassage, reportPassage } from "./api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { getPassage, isDemo, publishPassage, reportPassage } from "./api";
 import { createShareCard } from "./shareCard";
-import { mixPassages } from "../server/feed-order";
+import { usePassageFeed } from "./use-passage-feed";
 import type { NewPassage, Passage, ReportReason } from "./types";
 
 type View = "feed" | "submit" | "saved";
 type Theme = "light" | "dark";
 type PassageDraft = Pick<NewPassage, "text" | "bookTitle" | "author">;
-type ReplayCard = { passage: Passage; key: string };
-
-const REPLAY_BATCH_SIZE = 10;
-const REPLAY_HISTORY_LIMIT = 60;
-
 // Keep the original keys so the rename preserves existing browser data.
 const SAVED_KEY = "merak:saved";
 const THEME_KEY = "merak:theme";
-const LAST_KEY = "merak:last";
+
+function saveFeedPreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* Keep history in memory if browser storage is unavailable. */ }
+}
 
 function readSaved(): string[] {
   try {
@@ -82,14 +80,8 @@ function App() {
   const showFullscreen = fullscreenAvailable || iphoneBrowser || fullscreen;
   const [draft, setDraft] = useState<PassageDraft>({ text: "", bookTitle: "", author: "" });
   const [publishing, setPublishing] = useState(false);
-  const [passages, setPassages] = useState<Passage[]>([]);
-  const [replayCards, setReplayCards] = useState<ReplayCard[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>(readSaved);
   const [savedPassages, setSavedPassages] = useState<Passage[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<Passage | null>(null);
   const [shareData, setShareData] = useState<{ passage: Passage; imageUrl: string; blob: Blob; shortened: boolean } | null>(null);
@@ -101,14 +93,12 @@ function App() {
   const [reportBusy, setReportBusy] = useState(false);
   const fullscreenHelpRef = useRef<HTMLDialogElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
-  const restoredRef = useRef(false);
   const pendingScrollRef = useRef<string | null>(null);
-  const visibleCardRef = useRef<string | null>(null);
-  const replayQueueRef = useRef<Passage[]>([]);
-  const replayKeyRef = useRef(0);
-  const loadingMoreRef = useRef(false);
   const dockDragStartRef = useRef<number | null>(null);
   const suppressDockClickRef = useRef(false);
+  const { cards, loading, loadingMore, error, pageError, loadFirst, onFeedScroll, retryPage, visibleCardRef, showPassage } = usePassageFeed(
+    feedRef, view === "feed" && !selected && !shareData && !shareLoading, saveFeedPreference,
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -122,57 +112,12 @@ function App() {
     return () => document.removeEventListener("fullscreenchange", syncFullscreen);
   }, []);
 
-  const loadFirst = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const page = await getPassages();
-      const linkedId = new URLSearchParams(location.search).get("p");
-      if (linkedId && !page.items.some(item => item.id === linkedId)) {
-        const linked = await getPassage(linkedId).catch(() => null);
-        if (linked) page.items.unshift(linked);
-      }
-      setPassages(page.items);
-      setReplayCards([]);
-      replayQueueRef.current = [];
-      setNextCursor(page.nextCursor);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Pasajlar yüklenemedi.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void loadFirst(); }, [loadFirst]);
-
   useEffect(() => {
-    if (loading || restoredRef.current || !passages.length) return;
-    restoredRef.current = true;
-    const linkedId = new URLSearchParams(location.search).get("p");
-    const id = linkedId ?? localStorage.getItem(LAST_KEY);
-    if (id) requestAnimationFrame(() => document.getElementById(`pasaj-${id}`)?.scrollIntoView());
-  }, [loading, passages]);
-
-  useEffect(() => {
-    if (view !== "feed" || !feedRef.current) return;
-    const observer = new IntersectionObserver(entries => {
-      const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-      const id = visible?.target.getAttribute("data-passage-id");
-      if (id && visible) {
-        visibleCardRef.current = visible.target.id;
-        localStorage.setItem(LAST_KEY, id);
-      }
-    }, { root: feedRef.current, threshold: 0.65 });
-    feedRef.current.querySelectorAll("[data-passage-id]").forEach(element => observer.observe(element));
-    return () => observer.disconnect();
-  }, [view, passages, replayCards]);
-
-  useEffect(() => {
-    if (view !== "feed" || !pendingScrollRef.current) return;
+    if (loading || view !== "feed" || !pendingScrollRef.current) return;
     const id = pendingScrollRef.current;
     pendingScrollRef.current = null;
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
-  }, [view, passages]);
+  }, [view, cards, loading]);
 
   useEffect(() => {
     if (!selected && !shareData) return;
@@ -185,39 +130,6 @@ function App() {
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
   }, [selected, shareData, shareZoomed]);
-
-  async function loadMore() {
-    if (loadingMoreRef.current || loading || !passages.length) return;
-    if (!nextCursor) {
-      if (replayQueueRef.current.length === 0) {
-        const previous = replayCards.at(-1)?.passage ?? passages.at(-1);
-        replayQueueRef.current = mixPassages(passages, previous);
-      }
-      const batch = replayQueueRef.current.splice(0, REPLAY_BATCH_SIZE).map(passage => ({
-        passage,
-        key: `tekrar-${++replayKeyRef.current}`,
-      }));
-      setReplayCards(current => [...current, ...batch].slice(-REPLAY_HISTORY_LIMIT));
-      return;
-    }
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    try {
-      const page = await getPassages(nextCursor);
-      setPassages(current => [...current, ...page.items.filter(item => !current.some(existing => existing.id === item.id))]);
-      setNextCursor(page.nextCursor);
-    } catch {
-      setNotice("Yeni pasajlar yüklenemedi.");
-    } finally {
-      setLoadingMore(false);
-      loadingMoreRef.current = false;
-    }
-  }
-
-  function onFeedScroll() {
-    const feed = feedRef.current;
-    if (feed && feed.scrollTop + feed.clientHeight >= feed.scrollHeight - feed.clientHeight * 1.5) void loadMore();
-  }
 
   function toggleSaved(id: string) {
     setSavedIds(current => {
@@ -238,8 +150,8 @@ function App() {
     setView("feed");
     setSelected(null);
     if (id) {
-      pendingScrollRef.current = `pasaj-${id}`;
-      setPassages(current => current.some(item => item.id === id) ? current : [...savedPassages.filter(item => item.id === id), ...current]);
+      const passage = savedPassages.find(item => item.id === id);
+      if (passage) pendingScrollRef.current = showPassage(passage);
     } else if (view !== "feed") {
       pendingScrollRef.current = visibleCardRef.current;
     }
@@ -302,10 +214,9 @@ function App() {
     try {
       const created = await publishPassage({ ...input, translator: "", sourceUrl: "", contributorName: "" });
       setDraft({ text: "", bookTitle: "", author: "" });
-      setPassages(current => [created, ...current]);
+      pendingScrollRef.current = showPassage(created);
       setView("feed");
       setNotice(isDemo ? "Pasaj bu tarayıcıya kaydedildi." : "Pasajın yayımlandı.");
-      pendingScrollRef.current = `pasaj-${created.id}`;
     } finally {
       setPublishing(false);
     }
@@ -376,8 +287,8 @@ function App() {
     {view === "feed" && <main className="feed" ref={feedRef} onScroll={onFeedScroll} aria-label="Pasaj akışı">
       {loading && <section className="page state-page"><div className="state-message">Pasajlar yükleniyor…</div></section>}
       {!loading && error && <section className="page state-page"><div className="state-message"><p>{error}</p><button className="secondary-button" onClick={() => void loadFirst()}>Tekrar dene</button></div></section>}
-      {!loading && !error && passages.length === 0 && <section className="page state-page"><div className="state-message"><h1>İlk pasajı sen paylaş.</h1><p>Aklında kalan bir bölümü akışa ekleyebilirsin.</p><button className="primary-button" onClick={() => setView("submit")}>Pasaj ekle</button></div></section>}
-      {!loading && [...passages.map(passage => ({ passage, key: `pasaj-${passage.id}` })), ...replayCards].map(({ passage, key }) => <article className="page passage-page" id={key} data-passage-id={passage.id} data-density={passageDensity(passage.text)} key={key}>
+      {!loading && !error && cards.length === 0 && <section className="page state-page"><div className="state-message"><h1>İlk pasajı sen paylaş.</h1><p>Aklında kalan bir bölümü akışa ekleyebilirsin.</p><button className="primary-button" onClick={() => setView("submit")}>Pasaj ekle</button></div></section>}
+      {!loading && cards.map(({ passage, key }) => <article className="page passage-page" id={key} data-passage-id={passage.id} data-density={passageDensity(passage.text)} key={key}>
         {isDemo && <span className="demo-label">Yerel önizleme</span>}
         <div className="reading-area">
           <PassageCopy text={passage.text} contributorName={passage.contributorName} curated={passage.curated} />
@@ -393,6 +304,7 @@ function App() {
         </footer>
       </article>)}
       {!loading && loadingMore && <p className="feed-status">Yeni pasajlar yükleniyor…</p>}
+      {!loading && pageError && <div className="feed-status" role="status">Yeni pasajlar yüklenemedi. <button className="secondary-button" type="button" onClick={retryPage}>Tekrar dene</button></div>}
     </main>}
 
     {view === "submit" && <SubmitPage input={draft} onChange={setDraft} onPublish={publish} busy={publishing} />}
